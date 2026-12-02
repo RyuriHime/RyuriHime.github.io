@@ -2,7 +2,8 @@ title: "关于"
 name: "RyuriHime"
 tagline: ""
 avatar: "/images/avatar.webp"
-bio: ''
+bio: |
+  曾经的 OIER / 中山大学 ACMER / 音游玩家 / 自制谱爱好者 / 管人吃
 contacts:
   - label: "GitHub"
     url: "https://github.com/RyuriHime"
