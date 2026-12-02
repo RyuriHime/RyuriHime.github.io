@@ -2988,3 +2988,29 @@ html.wp-swapping #page-header,
 html.wp-swapping #web_bg {
   transition: none !important;
 }
+
+/* Tag counts only affect ordering; keep both clouds at one readable size. */
+#aside-content .card-tag-cloud a {
+  font-size: .9rem !important;
+}
+
+.tag-cloud-list a {
+  font-size: 1rem !important;
+}
+
+/* The generic article table rule must not touch syntax-highlight tables. */
+#article-container figure.highlight table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#article-container .highlight-tools.closed ~ table,
+#article-container .highlight-tools.closed ~ pre {
+  display: none !important;
+}

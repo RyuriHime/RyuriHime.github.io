@@ -954,7 +954,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/admin-assets/ui/", ADMIN_UI),
             ("/admin-assets/vditor/", VENDOR / "vditor"),
             ("/images/", SOURCE),
-            ("/assets/", SOURCE),
+            ("/assets/", SOURCE / "assets"),
             ("/css/", SOURCE),
             ("/js/", SOURCE),
             ("/private-assets.css", SOURCE),
