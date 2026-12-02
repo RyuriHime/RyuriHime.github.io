@@ -493,7 +493,11 @@
   async function save(build = false) {
     if (!state.current) return;
     if (!state.dirty) {
-      toast("没有需要保存的修改");
+      if (build) {
+        await doBuild(true);
+      } else {
+        toast("没有需要保存的修改");
+      }
       return;
     }
     const content = currentMarkdown();
