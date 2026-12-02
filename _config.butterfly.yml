@@ -285,5 +285,5 @@ inject:
   head:
     - <link rel="stylesheet" href="/css/vtuber.css">
   bottom:
-    - <script src="/js/wallpaper.js" defer></script>
+    - <script src="/js/wallpaper.js?v=20261202-2" defer></script>
     - <script src="/js/vtuber.js" defer></script>

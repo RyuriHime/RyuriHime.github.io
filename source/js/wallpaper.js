@@ -60,7 +60,7 @@
   async function boot() {
     var response;
     try {
-      response = await fetch(BASE + 'manifest.json', { cache: 'force-cache' });
+      response = await fetch(BASE + 'manifest.json', { cache: 'no-cache' });
     } catch (error) {
       return;
     }
