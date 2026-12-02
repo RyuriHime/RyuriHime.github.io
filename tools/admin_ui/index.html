@@ -46,6 +46,23 @@
       <label class="tax" data-tax="tags">标签<input id="m-tags" placeholder="OI 时期, ACM" autocomplete="off"></label>
     </div>
 
+    <div class="post-visual" id="postVisual" hidden>
+      <div class="pv-item">
+        <span class="pv-label">头图</span>
+        <img class="pv-thumb" id="pvBanner" alt="">
+        <button id="pvBannerPick" type="button">更换</button>
+        <button id="pvBannerClear" type="button">用默认</button>
+        <input id="pvBannerFile" type="file" accept="image/*" hidden>
+      </div>
+      <div class="pv-item">
+        <span class="pv-label">文章壁纸</span>
+        <img class="pv-thumb" id="pvWallpaper" alt="">
+        <button id="pvWallpaperPick" type="button">更换</button>
+        <button id="pvWallpaperClear" type="button">用默认</button>
+        <input id="pvWallpaperFile" type="file" accept="image/*" hidden>
+      </div>
+    </div>
+
     <div class="profile-panel" id="profilePanel" hidden>
       <div class="profile-bar">
         <span class="docpath">source/_data/profile.yml</span>
@@ -112,15 +129,13 @@
 
     <div class="profile-panel" id="wallPanel" hidden>
       <div class="profile-bar">
-        <span class="docpath">壁纸</span>
+        <span class="docpath">界面壁纸</span>
         <span class="sp"></span>
         <button id="wpBuild">重新生成并构建</button>
       </div>
       <div class="profile-scroll">
-        <div class="wall-preview"><img id="wpPreview" alt="当前壁纸"></div>
-        <label class="wall-file">选择新壁纸<input id="wpFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
-        <button id="wpUpload" class="primary">上传并应用</button>
-        <p class="pf-hint" id="wpHint">原图保存在仓库外。上传后会自动生成站点使用的展示资源并重新构建。</p>
+        <p class="pf-hint" id="wpHint">这里管理站点各界面的壁纸。文章自己的头图和壁纸在文章编辑页上传；原图保存在仓库外。</p>
+        <div class="wall-grid" id="wpGrid"></div>
       </div>
     </div>
 
@@ -162,6 +177,19 @@
       <button class="primary" id="create" value="default">创建</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="cropDlg" class="crop-dlg">
+  <div class="dlg">
+    <h2 id="cropTitle">裁切图片</h2>
+    <div class="crop-stage" id="cropStage"><canvas id="cropCanvas"></canvas></div>
+    <label class="crop-zoom">缩放<input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
+    <p class="pf-hint" id="cropHint">拖动图片调整位置，滑动缩放改变取景范围。</p>
+    <div class="row">
+      <button id="cropCancel" type="button">取消</button>
+      <button id="cropApply" class="primary" type="button">应用</button>
+    </div>
+  </div>
 </dialog>
 
 <script src="/admin-assets/vditor/dist/index.min.js"></script>

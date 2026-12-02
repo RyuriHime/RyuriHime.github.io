@@ -10,18 +10,34 @@
   var root = document.documentElement;
   var mobileQuery = window.matchMedia('(max-width: 768px)');
 
-  function roles() {
+  function pageKey(name) {
+    var el = document.querySelector('meta[name="ryuri-' + name + '"]');
+    return el ? String(el.getAttribute('content') || '').trim() : '';
+  }
+
+  function pick(table, names) {
+    for (var i = 0; i < names.length; i += 1) {
+      if (names[i] && table[names[i]]) return names[i];
+    }
+    return '';
+  }
+
+  function buildJobs(table) {
+    var banner = pageKey('banner');
+    var wallpaper = pageKey('wallpaper');
+    var jobs = [];
     if (mobileQuery.matches) {
-      return [
-        ['reading-mobile', '--vtuber-reading-mobile'],
-        ['banner-mobile', '--vtuber-banner-mobile'],
-      ];
+      jobs.push([pick(table, ['post-' + wallpaper + '-wallpaper', 'reading-mobile']), '--vtuber-reading-mobile']);
+      jobs.push([pick(table, ['post-' + banner + '-banner', 'banner-mobile']), '--vtuber-banner-mobile']);
+      return jobs;
     }
     var fullPage = document.querySelector('#page-header.full_page');
-    return [
-      ['reading', '--vtuber-reading'],
-      [fullPage ? 'banner' : 'banner-alt', fullPage ? '--vtuber-banner' : '--vtuber-banner-alt'],
-    ];
+    jobs.push([pick(table, ['post-' + wallpaper + '-wallpaper', 'reading']), '--vtuber-reading']);
+    jobs.push([
+      pick(table, ['post-' + banner + '-banner', fullPage ? 'banner' : 'banner-alt']),
+      fullPage ? '--vtuber-banner' : '--vtuber-banner-alt',
+    ]);
+    return jobs;
   }
 
   async function compose(entry) {
@@ -57,8 +73,8 @@
       return;
     }
     var table = (manifest && manifest.roles) || {};
-    var jobs = roles()
-      .filter(function (pair) { return table[pair[0]]; })
+    var jobs = buildJobs(table)
+      .filter(function (pair) { return pair[0] && table[pair[0]]; })
       .map(function (pair) {
         return compose(table[pair[0]])
           .then(function (url) { apply(url, pair[1]); })

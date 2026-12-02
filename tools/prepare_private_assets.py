@@ -17,11 +17,12 @@ from PIL import Image, ImageOps
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 ROLES = ("hero", "hero-alt", "hero-mobile", "reading", "reading-mobile")
+POST_ASSETS = (("banner", (2400, 900)), ("wallpaper", (2400, 1350)))
 
 
 def _role_of(path: Path) -> str | None:
     stem = path.stem.lower()
-    for role in ROLES:
+    for role in sorted(ROLES, key=len, reverse=True):
         prefix = f"role-{role}"
         if stem == prefix or stem.startswith(prefix + "-") or stem.startswith(prefix + "_"):
             return role
@@ -81,6 +82,30 @@ def export_webp(src: Path, dst: Path, size: tuple[int, int], centering=(0.5, 0.4
     return {"source": str(src), "output": dst.name, "width": size[0], "height": size[1], "bytes": dst.stat().st_size}
 
 
+def export_post_assets(src: Path, out: Path) -> list[dict]:
+    posts = src / "posts"
+    target = out / "posts"
+    if target.exists():
+        shutil.rmtree(target)
+    if not posts.is_dir():
+        return []
+    target.mkdir(parents=True, exist_ok=True)
+    exported: list[dict] = []
+    for folder in sorted(posts.iterdir()):
+        if not folder.is_dir():
+            continue
+        for kind, size in POST_ASSETS:
+            candidates = [p for p in folder.glob(f"{kind}-cropped.*") if p.suffix.lower() in IMAGE_EXTS]
+            candidates += [p for p in folder.glob(f"{kind}.*") if p.suffix.lower() in IMAGE_EXTS]
+            if not candidates:
+                continue
+            dst = target / f"{folder.name}-{kind}.webp"
+            item = export_webp(candidates[0], dst, size, (0.5, 0.5))
+            item.update({"key": folder.name, "role": kind})
+            exported.append(item)
+    return exported
+
+
 def pick_cursor(src: Path) -> Path | None:
     cands = []
     for p in src.rglob("*"):
@@ -114,6 +139,8 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("banner-*.webp"):
         old.unlink()
+    for old in out.glob("reading-*.webp"):
+        old.unlink()
     for old in out.glob("cursor.*"):
         old.unlink()
     css_file = out / "private-assets.css"
@@ -121,11 +148,7 @@ def main() -> int:
         css_file.unlink()
 
     walls = find_wallpapers(src)
-    if not walls:
-        print("[private-assets] no wallpapers found; public fallback will be used")
-        return 0
-
-    manifest = {"source": str(src), "wallpapers": {}, "cursor": None}
+    manifest = {"source": str(src), "wallpapers": {}, "posts": [], "cursor": None}
     exports = (
         ("hero", "banner-main.webp", (2400, 900), (0.5, 0.42)),
         ("hero-alt", "banner-alt.webp", (2400, 900), (0.5, 0.42)),
@@ -136,6 +159,8 @@ def main() -> int:
     for role, filename, size, centering in exports:
         if walls.get(role):
             manifest["wallpapers"][role] = export_webp(walls[role], out / filename, size, centering)
+
+    manifest["posts"] = export_post_assets(src, out)
 
     cursor = pick_cursor(src)
     if cursor:
@@ -151,13 +176,16 @@ def main() -> int:
                 pass
 
     css = ["/* Generated at build time. Do not commit. */", ":root {"]
-    css.append("  --vtuber-banner: url('/assets/private/banner-main.webp');")
-    css.append("  --vtuber-banner-alt: url('/assets/private/banner-alt.webp');")
-    css.append("  --vtuber-banner-mobile: url('/assets/private/banner-mobile.webp');")
-    if "reading" in manifest["wallpapers"]:
-        css.append("  --vtuber-reading: url('/assets/private/reading-main.webp');")
-    if "reading-mobile" in manifest["wallpapers"]:
-        css.append("  --vtuber-reading-mobile: url('/assets/private/reading-mobile.webp');")
+    variables = {
+        "hero": "  --vtuber-banner: url('/assets/private/banner-main.webp');",
+        "hero-alt": "  --vtuber-banner-alt: url('/assets/private/banner-alt.webp');",
+        "hero-mobile": "  --vtuber-banner-mobile: url('/assets/private/banner-mobile.webp');",
+        "reading": "  --vtuber-reading: url('/assets/private/reading-main.webp');",
+        "reading-mobile": "  --vtuber-reading-mobile: url('/assets/private/reading-mobile.webp');",
+    }
+    for role, line in variables.items():
+        if role in manifest["wallpapers"]:
+            css.append(line)
     if manifest["cursor"]:
         ext = manifest["cursor"]["output"].rsplit(".", 1)[-1]
         css.append(f"  --vtuber-cursor: url('/assets/private/cursor.{ext}') 4 4, auto;")
@@ -169,6 +197,8 @@ def main() -> int:
     print("[private-assets] prepared:")
     for key, item in manifest["wallpapers"].items():
         print(f"  {key:6s} <- {Path(item['source']).name} -> {item['output']} ({item['bytes']/1024:.0f} KiB)")
+    for item in manifest["posts"]:
+        print(f"  post {item['key']}/{item['role']:9s} -> {item['output']} ({item['bytes']/1024:.0f} KiB)")
     if manifest["cursor"]:
         print(f"  cursor <- {Path(manifest['cursor']['source']).name} -> {manifest['cursor']['output']}")
     else:

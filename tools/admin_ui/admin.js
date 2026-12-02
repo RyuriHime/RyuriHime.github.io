@@ -106,7 +106,7 @@
   }
 
   function parseFm(fmText) {
-    const meta = { title: "", date: "", categories: [], tags: [], extra: "" };
+    const meta = { title: "", date: "", categories: [], tags: [], banner: "", wallpaper: "", extra: "" };
     if (fmText === null) return meta;
     const lines = fmText.split(/\r?\n/);
     const extra = [];
@@ -121,7 +121,11 @@
       }
       const key = match[1];
       const value = (match[2] || "").trim();
-      if (["title", "date", "categories", "tags"].includes(key)) {
+      if (key === "ryuri_banner") {
+        meta.banner = unquote(value);
+      } else if (key === "ryuri_wallpaper") {
+        meta.wallpaper = unquote(value);
+      } else if (["title", "date", "categories", "tags"].includes(key)) {
         let values = [];
         if (value.startsWith("[") && value.endsWith("]")) {
           values = value.slice(1, -1).split(",").map((item) => unquote(item.trim())).filter(Boolean);
@@ -168,6 +172,8 @@
     if (meta.tags.length) {
       lines.push("tags:", ...meta.tags.map((item) => `- ${yamlQuote(item)}`));
     }
+    if (meta.banner) lines.push(`ryuri_banner: ${yamlQuote(meta.banner)}`);
+    if (meta.wallpaper) lines.push(`ryuri_wallpaper: ${yamlQuote(meta.wallpaper)}`);
     if (meta.extra) lines.push(meta.extra);
     lines.push("---", "");
     return `${lines.join("\n")}\n`;
@@ -280,7 +286,7 @@
     siteGroup.appendChild(siteHeading);
     [
       ["_site_copy", "站点文案", "标题 · 描述 · 页脚 · 公告 · 导航"],
-      ["_wallpaper", "壁纸", "上传 · 预览 · 重新生成"],
+      ["_wallpaper", "界面壁纸", "首页 · 文章 · 手机端"],
     ].forEach(([key, title, subtitle]) => {
       const button = document.createElement("button");
       button.className = "item";
@@ -449,7 +455,9 @@
     $("#stDirty").hidden = true;
     $("#sitePanel").hidden = true;
     $("#wallPanel").hidden = true;
+    $("#postVisual").hidden = state.kind !== "post";
     $("#shell").hidden = false;
+    if (state.kind === "post") refreshPostVisual().catch(() => {});
     clearDirty();
     $("#reload").classList.remove("attention");
     $("#typoraState").textContent = state.typora ? "Typora 就绪" : "";
@@ -770,6 +778,7 @@
       $("#shell").hidden = true;
       $("#sitePanel").hidden = true;
       $("#wallPanel").hidden = true;
+      $("#postVisual").hidden = true;
       $("#profilePanel").hidden = false;
       setActive((state.list && state.list.profile && state.list.profile.path) || "source/_data/profile.yml");
       msg("关于页：头像、名字、简介和联系方式");
@@ -889,6 +898,7 @@
       $("#shell").hidden = true;
       $("#profilePanel").hidden = true;
       $("#wallPanel").hidden = true;
+      $("#postVisual").hidden = true;
       $("#sitePanel").hidden = false;
       setActive("_site_copy");
       msg("站点文案：标题、描述、页脚、公告与导航");
@@ -930,6 +940,303 @@
     }
   }
 
+  /* Post visuals + image cropper ------------------------------------------ */
+  const POST_VISUALS = {
+    banner: { kind: "banner", label: "头图", width: 2400, height: 900, field: "ryuri_banner", id: "Banner" },
+    wallpaper: { kind: "wallpaper", label: "文章壁纸", width: 2400, height: 1350, field: "ryuri_wallpaper", id: "Wallpaper" },
+  };
+
+  const WALL_ROLES = [
+    { key: "hero", label: "首页头图", width: 2400, height: 900, note: "桌面首页全屏" },
+    { key: "hero-alt", label: "其他页头图", width: 2400, height: 900, note: "文章、归档、标签页" },
+    { key: "hero-mobile", label: "手机头图", width: 1200, height: 1600, note: "手机竖屏" },
+    { key: "reading", label: "文章背景", width: 2400, height: 1350, note: "桌面文章页" },
+    { key: "reading-mobile", label: "手机文章背景", width: 1200, height: 2000, note: "手机文章页" },
+  ];
+
+  const crop = {
+    img: null,
+    target: null,
+    onApply: null,
+    stageW: 0,
+    stageH: 0,
+    baseScale: 1,
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    startOffsetX: 0,
+    startOffsetY: 0,
+  };
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function setThumb(img, info) {
+    if (info && info.exists && info.url) {
+      img.src = info.url;
+      img.classList.remove("empty");
+    } else {
+      img.removeAttribute("src");
+      img.classList.add("empty");
+    }
+  }
+
+  async function refreshPostVisual() {
+    if (!state.current || state.kind !== "post") return;
+    try {
+      const data = await api(`/api/post-asset?path=${encodeURIComponent(state.current)}`);
+      const info = data.asset || {};
+      setThumb($("#pvBanner"), info.banner);
+      setThumb($("#pvWallpaper"), info.wallpaper);
+      $("#pvBannerClear").disabled = !(info.banner && info.banner.exists);
+      $("#pvWallpaperClear").disabled = !(info.wallpaper && info.wallpaper.exists);
+    } catch (error) {
+      /* preview is optional */
+    }
+  }
+
+  function syncSourceMeta(key, value) {
+    if (state.mode !== "source" || state.kind === "config") return;
+    const text = $("#editor").value;
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+    if (!match) return;
+    const lines = match[1].split(/\r?\n/).filter((line) => !line.startsWith(key + ":"));
+    if (value) lines.push(`${key}: '${String(value).replace(/'/g, "''")}'`);
+    $("#editor").value = `---\n${lines.join("\n")}\n---\n${text.slice(match[0].length)}`;
+  }
+
+  function cropScale() {
+    return crop.baseScale * crop.zoom;
+  }
+
+  function clampCrop() {
+    if (!crop.img) return;
+    const scale = cropScale();
+    const width = crop.img.width * scale;
+    const height = crop.img.height * scale;
+    const maxX = Math.max(0, (width - crop.stageW) / 2);
+    const maxY = Math.max(0, (height - crop.stageH) / 2);
+    crop.offsetX = clamp(crop.offsetX, -maxX, maxX);
+    crop.offsetY = clamp(crop.offsetY, -maxY, maxY);
+  }
+
+  function drawCrop() {
+    if (!crop.img) return;
+    const canvas = $("#cropCanvas");
+    const ctx = canvas.getContext("2d");
+    const scale = cropScale();
+    const width = crop.img.width * scale;
+    const height = crop.img.height * scale;
+    const left = (crop.stageW - width) / 2 + crop.offsetX;
+    const top = (crop.stageH - height) / 2 + crop.offsetY;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(crop.img, left, top, width, height);
+  }
+
+  async function openCropper(file, spec, onApply) {
+    if (!file || !/^image\//i.test(file.type)) {
+      toast("请选择图片文件", true);
+      return;
+    }
+    const dataUrl = await fileToDataUrl(file);
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error("图片无法读取"));
+      img.src = dataUrl;
+    });
+
+    crop.img = img;
+    crop.target = spec;
+    crop.onApply = onApply;
+    crop.zoom = 1;
+    crop.offsetX = 0;
+    crop.offsetY = 0;
+    $("#cropZoom").value = "1";
+    $("#cropTitle").textContent = `裁切${spec.label}`;
+    $("#cropHint").textContent = `输出 ${spec.width} × ${spec.height}。拖动图片调整位置，滑动缩放改变取景范围。`;
+    $("#cropDlg").showModal();
+
+    const stage = $("#cropStage");
+    crop.stageW = Math.max(280, stage.clientWidth || Math.min(760, window.innerWidth - 90));
+    crop.stageH = Math.round(crop.stageW * spec.height / spec.width);
+    crop.baseScale = Math.max(crop.stageW / img.width, crop.stageH / img.height);
+    const canvas = $("#cropCanvas");
+    canvas.width = Math.round(crop.stageW);
+    canvas.height = Math.round(crop.stageH);
+    canvas.style.height = `${crop.stageH}px`;
+    clampCrop();
+    drawCrop();
+  }
+
+  function applyCrop() {
+    if (!crop.img || !crop.target) return;
+    const scale = cropScale();
+    const width = crop.img.width * scale;
+    const height = crop.img.height * scale;
+    const left = (crop.stageW - width) / 2 + crop.offsetX;
+    const top = (crop.stageH - height) / 2 + crop.offsetY;
+    const sourceX = (0 - left) / scale;
+    const sourceY = (0 - top) / scale;
+    const sourceW = crop.stageW / scale;
+    const sourceH = crop.stageH / scale;
+    const output = document.createElement("canvas");
+    output.width = crop.target.width;
+    output.height = crop.target.height;
+    const ctx = output.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(crop.img, sourceX, sourceY, sourceW, sourceH, 0, 0, output.width, output.height);
+    const dataUrl = output.toDataURL("image/jpeg", 0.92);
+    const callback = crop.onApply;
+    $("#cropDlg").close();
+    if (callback) callback(dataUrl);
+  }
+
+  function bindCropper() {
+    const canvas = $("#cropCanvas");
+    canvas.addEventListener("pointerdown", (event) => {
+      if (!crop.img) return;
+      crop.dragging = true;
+      crop.startX = event.clientX;
+      crop.startY = event.clientY;
+      crop.startOffsetX = crop.offsetX;
+      crop.startOffsetY = crop.offsetY;
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add("dragging");
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (!crop.dragging) return;
+      crop.offsetX = crop.startOffsetX + (event.clientX - crop.startX);
+      crop.offsetY = crop.startOffsetY + (event.clientY - crop.startY);
+      clampCrop();
+      drawCrop();
+    });
+    const stop = (event) => {
+      crop.dragging = false;
+      canvas.classList.remove("dragging");
+      try { canvas.releasePointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+    };
+    canvas.addEventListener("pointerup", stop);
+    canvas.addEventListener("pointercancel", stop);
+    $("#cropZoom").addEventListener("input", () => {
+      if (!crop.img) return;
+      crop.zoom = Number($("#cropZoom").value) || 1;
+      clampCrop();
+      drawCrop();
+    });
+    $("#cropCancel").addEventListener("click", () => $("#cropDlg").close());
+    $("#cropApply").addEventListener("click", applyCrop);
+  }
+
+  function bindPostVisual() {
+    Object.values(POST_VISUALS).forEach((spec) => {
+      const pick = $(`#pv${spec.id}Pick`);
+      const input = $(`#pv${spec.id}File`);
+      const clear = $(`#pv${spec.id}Clear`);
+      pick.addEventListener("click", () => {
+        if (!state.current || state.kind !== "post") {
+          toast("先打开一篇文章", true);
+          return;
+        }
+        input.value = "";
+        input.click();
+      });
+      input.addEventListener("change", () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        openCropper(file, spec, async (dataUrl) => {
+          try {
+            msg(`上传${spec.label}…`);
+            const result = await api("/api/post-asset", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: state.current, kind: spec.kind, name: file.name, data: dataUrl }),
+            });
+            const info = result.asset || {};
+            state.meta[spec.kind] = info.key || state.meta[spec.kind];
+            syncSourceMeta(spec.field, state.meta[spec.kind]);
+            markDirty();
+            await refreshPostVisual();
+            msg(`${spec.label}已应用，保存并发布后生效`);
+            toast(`${spec.label}已应用`);
+          } catch (error) {
+            toast(`${spec.label}上传失败：${error.message}`, true);
+          }
+        });
+      });
+      clear.addEventListener("click", async () => {
+        if (!state.current || state.kind !== "post") return;
+        try {
+          msg(`恢复默认${spec.label}…`);
+          await api("/api/post-asset", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: state.current, kind: spec.kind, action: "clear" }),
+          });
+          state.meta[spec.kind] = "";
+          syncSourceMeta(spec.field, "");
+          markDirty();
+          await refreshPostVisual();
+          toast(`${spec.label}已恢复默认`);
+        } catch (error) {
+          toast(`恢复失败：${error.message}`, true);
+        }
+      });
+    });
+  }
+
+  function renderWallpaperRoles(roles) {
+    const grid = $("#wpGrid");
+    grid.innerHTML = "";
+    WALL_ROLES.forEach((spec) => {
+      const info = roles[spec.key] || {};
+      const card = document.createElement("div");
+      card.className = "wall-card";
+      card.innerHTML =
+        `<div class="wall-card-head"><strong>${esc(spec.label)}</strong><span>${spec.width} × ${spec.height}</span></div>` +
+        `<div class="wall-preview"><img alt="${esc(spec.label)}"></div>` +
+        `<div class="wall-card-foot"><span>${esc(spec.note)}</span><button type="button">更换</button></div>` +
+        `<input type="file" accept="image/*" hidden>`;
+      const image = card.querySelector("img");
+      if (info.exists && info.url) {
+        image.src = info.url;
+      } else {
+        image.removeAttribute("src");
+        image.classList.add("empty");
+      }
+      const input = card.querySelector("input");
+      card.querySelector("button").addEventListener("click", () => {
+        input.value = "";
+        input.click();
+      });
+      input.addEventListener("change", () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        openCropper(file, spec, async (dataUrl) => {
+          try {
+            msg(`上传${spec.label}…`);
+            const result = await api("/api/wallpaper", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ role: spec.key, name: file.name, data: dataUrl }),
+            });
+            if (result.wallpaper && result.wallpaper.roles) renderWallpaperRoles(result.wallpaper.roles);
+            const ok = Boolean(result.ok);
+            msg(ok ? `${spec.label}已更新并构建` : `${spec.label}已保存，但构建失败`);
+            toast(ok ? `${spec.label}已更新` : `${spec.label}已保存，构建失败`, !ok);
+          } catch (error) {
+            toast(`${spec.label}上传失败：${error.message}`, true);
+          }
+        });
+      });
+      grid.appendChild(card);
+    });
+  }
+
   /* Wallpaper ------------------------------------------------------------- */
   async function openWallpaper() {
     if (state.dirty && !confirm("当前内容还没保存，确定离开？")) return;
@@ -938,17 +1245,10 @@
     try {
       const data = await api("/api/wallpaper");
       const info = data.wallpaper || {};
-      const image = $("#wpPreview");
-      if (info.url) {
-        image.src = info.url;
-        image.hidden = false;
-      } else {
-        image.removeAttribute("src");
-        image.hidden = true;
-      }
-      $("#wpHint").innerHTML = info.exists
-        ? `当前壁纸来自 <code>${esc(info.source)}</code>。`
-        : `还没有生成壁纸，请选择一张图片。原图会保存在 <code>${esc(info.source)}</code>。`;
+      renderWallpaperRoles(info.roles || {});
+      $("#wpHint").textContent = info.source
+        ? `原图保存在 ${info.source}。这里管理各界面壁纸；文章自己的头图和壁纸在文章编辑页设置。`
+        : "上传后会自动生成站点资源并重新构建。";
       state.current = null;
       state.kind = "wall";
       state.dirty = false;
@@ -959,8 +1259,9 @@
       $("#profilePanel").hidden = true;
       $("#sitePanel").hidden = true;
       $("#wallPanel").hidden = false;
+      $("#postVisual").hidden = true;
       setActive("_wallpaper");
-      msg("壁纸：上传后自动生成各尺寸并构建");
+      msg("界面壁纸：上传后自动生成各尺寸并构建");
     } catch (error) {
       toast(error.message, true);
     }
@@ -973,43 +1274,6 @@
       reader.onerror = () => reject(new Error("读取图片失败"));
       reader.readAsDataURL(file);
     });
-  }
-
-  async function uploadWallpaper() {
-    const input = $("#wpFile");
-    const file = input.files && input.files[0];
-    if (!file) {
-      toast("先选择一张图片", true);
-      return;
-    }
-    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-      toast("只支持 PNG / JPEG / WebP", true);
-      return;
-    }
-    const button = $("#wpUpload");
-    button.disabled = true;
-    msg("处理壁纸…");
-    try {
-      const dataUrl = await fileToDataUrl(file);
-      msg("上传并生成各尺寸…");
-      const result = await api("/api/wallpaper", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: file.name, data: dataUrl }),
-      });
-      if (result.wallpaper && result.wallpaper.url) {
-        $("#wpPreview").src = result.wallpaper.url;
-        $("#wpPreview").hidden = false;
-      }
-      msg(result.ok ? "壁纸已更新并构建完成" : "壁纸已保存，但构建失败");
-      toast(result.ok ? "壁纸已更新" : "壁纸已保存，构建失败", !result.ok);
-      input.value = "";
-    } catch (error) {
-      msg(`壁纸上传失败：${error.message}`);
-      toast(`壁纸上传失败：${error.message}`, true);
-    } finally {
-      button.disabled = false;
-    }
   }
 
   function bind() {
@@ -1034,7 +1298,8 @@
       $(selector).addEventListener("input", markSiteDirty);
     });
     $("#stNoticeOn").addEventListener("change", markSiteDirty);
-    $("#wpUpload").addEventListener("click", uploadWallpaper);
+    bindPostVisual();
+    bindCropper();
     $("#wpBuild").addEventListener("click", async () => {
       const button = $("#wpBuild");
       button.disabled = true;

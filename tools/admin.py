@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import html
 import json
 import mimetypes
@@ -410,19 +411,39 @@ def assets_source() -> Path:
     return candidates[1]
 
 
+WALLPAPER_FILES = {
+    "hero": "banner-main.webp",
+    "hero-alt": "banner-alt.webp",
+    "hero-mobile": "banner-mobile.webp",
+    "reading": "reading-main.webp",
+    "reading-mobile": "reading-mobile.webp",
+}
+POST_ASSET_KINDS = ("banner", "wallpaper")
+
+
 def wallpaper_info() -> dict:
     source = assets_source()
-    output = SOURCE / "assets" / "private" / "banner-main.webp"
-    stamp = int(output.stat().st_mtime) if output.is_file() else 0
+    private = SOURCE / "assets" / "private"
+    roles = {}
+    for role, filename in WALLPAPER_FILES.items():
+        output = private / filename
+        stamp = int(output.stat().st_mtime) if output.is_file() else 0
+        roles[role] = {
+            "exists": output.is_file(),
+            "url": f"/assets/private/{filename}?v={stamp}" if output.is_file() else "",
+            "mtime": stamp,
+        }
+    hero = roles["hero"]
     return {
         "source": str(source),
-        "exists": output.is_file(),
-        "url": f"/assets/private/banner-main.webp?v={stamp}" if output.is_file() else "",
-        "mtime": stamp,
+        "exists": hero["exists"],
+        "url": hero["url"],
+        "mtime": hero["mtime"],
+        "roles": roles,
     }
 
 
-def save_wallpaper(data_url: str, name: str = "") -> Path:
+def decode_image(data_url: str) -> tuple[bytes, str]:
     match = re.match(r"^data:image/(png|jpe?g|webp);base64,(.+)$", str(data_url or ""), re.S | re.I)
     if not match:
         raise ValueError("只接受 PNG / JPEG / WebP 图片")
@@ -434,18 +455,83 @@ def save_wallpaper(data_url: str, name: str = "") -> Path:
         raise ValueError("图片太大（超过 40 MB），请先压缩")
     kind = match.group(1).lower()
     ext = ".jpg" if kind in ("jpeg", "jpg") else f".{kind}"
+    return raw, ext
+
+
+def wallpaper_role_of(path: Path) -> str | None:
+    stem = path.stem.lower()
+    for role in sorted(WALLPAPER_FILES, key=len, reverse=True):
+        prefix = f"role-{role}"
+        if stem == prefix or stem.startswith(prefix + "-") or stem.startswith(prefix + "_"):
+            return role
+    return None
+
+
+def save_wallpaper(role: str, data_url: str, name: str = "") -> Path:
+    role = str(role or "").strip()
+    if role not in WALLPAPER_FILES:
+        raise ValueError("未知的壁纸位置")
+    raw, ext = decode_image(data_url)
     source = assets_source()
     walls = source / "wallpapers"
     walls.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     archive = walls / "_archive" / stamp
     for old in walls.iterdir():
-        if old.is_file() and old.suffix.lower() in IMAGE_EXTS:
+        if old.is_file() and old.suffix.lower() in IMAGE_EXTS and wallpaper_role_of(old) == role:
             archive.mkdir(parents=True, exist_ok=True)
             shutil.move(str(old), str(archive / old.name))
-    target = walls / f"role-hero-{stamp}{ext}"
+    target = walls / f"role-{role}-{stamp}{ext}"
     target.write_bytes(raw)
     return target
+
+
+def post_asset_key(path: Path) -> str:
+    return "p" + hashlib.sha1(rel(path).encode("utf-8")).hexdigest()[:12]
+
+
+def post_asset_info(path: Path) -> dict:
+    key = post_asset_key(path)
+    private = SOURCE / "assets" / "private" / "posts"
+    payload = {"key": key}
+    for kind in POST_ASSET_KINDS:
+        output = private / f"{key}-{kind}.webp"
+        stamp = int(output.stat().st_mtime) if output.is_file() else 0
+        payload[kind] = {
+            "exists": output.is_file(),
+            "url": f"/assets/private/posts/{key}-{kind}.webp?v={stamp}" if output.is_file() else "",
+            "mtime": stamp,
+        }
+    return payload
+
+
+def save_post_asset(path: Path, kind: str, data_url: str) -> dict:
+    kind = str(kind or "").strip()
+    if kind not in POST_ASSET_KINDS:
+        raise ValueError("未知的图片位置")
+    raw, ext = decode_image(data_url)
+    key = post_asset_key(path)
+    folder = assets_source() / "posts" / key
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob(f"{kind}*"):
+        if old.is_file():
+            old.unlink()
+    (folder / f"{kind}-cropped{ext}").write_bytes(raw)
+    prepare_assets()
+    return post_asset_info(path)
+
+
+def clear_post_asset(path: Path, kind: str) -> dict:
+    kind = str(kind or "").strip()
+    if kind not in POST_ASSET_KINDS:
+        raise ValueError("未知的图片位置")
+    folder = assets_source() / "posts" / post_asset_key(path)
+    if folder.is_dir():
+        for old in folder.glob(f"{kind}*"):
+            if old.is_file():
+                old.unlink()
+    prepare_assets()
+    return post_asset_info(path)
 
 
 def prepare_assets() -> tuple[int, str]:
@@ -1031,6 +1117,14 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/wallpaper":
             self._json({"wallpaper": wallpaper_info()})
             return
+        if parsed.path == "/api/post-asset":
+            query = parse_qs(parsed.query)
+            target = resolve_allowed((query.get("path") or [""])[0])
+            if not target or not target.is_file() or target.parent.resolve() != POSTS.resolve():
+                self._json({"error": "文章不存在"}, 404)
+                return
+            self._json({"asset": post_asset_info(target)})
+            return
         if parsed.path == "/api/typora":
             exe = find_typora()
             self._json({"available": bool(exe), "path": str(exe) if exe else ""})
@@ -1059,7 +1153,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "site": write_site(payload)})
                 return
             if parsed.path == "/api/wallpaper":
-                saved = save_wallpaper(str(payload.get("data", "")), str(payload.get("name", "")))
+                saved = save_wallpaper(
+                    str(payload.get("role", "hero")),
+                    str(payload.get("data", "")),
+                    str(payload.get("name", "")),
+                )
                 build_code, build_output = build_site()
                 self._json({
                     "ok": build_code == 0,
@@ -1068,6 +1166,25 @@ class Handler(BaseHTTPRequestHandler):
                     "output": build_output,
                     "wallpaper": wallpaper_info(),
                 })
+                return
+            if parsed.path == "/api/post-asset":
+                target = resolve_allowed(str(payload.get("path", "")))
+                if not target or not target.is_file() or target.parent.resolve() != POSTS.resolve():
+                    self._json({"error": "文章不存在"}, 404)
+                    return
+                try:
+                    if str(payload.get("action", "")) == "clear":
+                        info = clear_post_asset(target, str(payload.get("kind", "")))
+                    else:
+                        info = save_post_asset(
+                            target,
+                            str(payload.get("kind", "")),
+                            str(payload.get("data", "")),
+                        )
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, 400)
+                    return
+                self._json({"ok": True, "asset": info})
                 return
             if parsed.path == "/api/new":
                 path = create_post(payload)

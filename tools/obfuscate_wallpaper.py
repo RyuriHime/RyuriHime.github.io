@@ -40,6 +40,15 @@ ROLES = {
 CHUNK_SIZE = 96 * 1024
 
 
+def collect_assets() -> dict[str, Path]:
+    assets = {role: SRC / name for role, name in ROLES.items() if (SRC / name).is_file()}
+    posts = SRC / "posts"
+    if posts.is_dir():
+        for path in sorted(posts.glob("*.webp")):
+            assets[f"post-{path.stem}"] = path
+    return assets
+
+
 def digest(data) -> str:
     if isinstance(data, str):
         data = data.encode("utf-8")
@@ -70,7 +79,7 @@ def split_role(role: str, path: Path) -> tuple[dict, int]:
 
 
 def main() -> int:
-    existing = {role: SRC / name for role, name in ROLES.items() if (SRC / name).is_file()}
+    existing = collect_assets()
     if not existing:
         print("[obfuscate] no prepared wallpapers; keeping existing fragments")
         return 0
