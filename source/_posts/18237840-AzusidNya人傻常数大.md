@@ -6,7 +6,7 @@ categories:
 tags:
 - OI 时期
 permalink: /p/18237840/
-description: 看过《具体数学》的话，很容易看出前缀和就是其生成函数卷积上 \\((1 - x) ^ {-1}\\)，差分就是卷上 \\((1 - x)\\)。
+description: 看过《具体数学》的话，很容易看出前缀和就是其生成函数卷积上 (1 - x)⁻¹，差分就是卷上 (1 - x)。
 cover: /images/covers/misc.svg
 top_img: /images/banner.svg
 toc: true

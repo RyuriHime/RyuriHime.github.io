@@ -6,7 +6,7 @@ categories:
 tags:
 - OI 时期
 permalink: /p/17803979/
-description: 有 \\(n\\) 个点和 \\(m\\) 条线段，你可以选择 \\(k\\) 条线段删除，最大化未被线段覆盖的点的数量，输出最大值，\\(n, m \\le 2 \\times 10^5, k \\le \\min(m, 10)\\)
+description: 有 n 个点和 m 条线段，删除至多 k 条线段以最大化未被覆盖的点数（n, m ≤ 2×10⁵, k ≤ min(m, 10)）。
 cover: /images/covers/solution.svg
 top_img: /images/banner.svg
 toc: true

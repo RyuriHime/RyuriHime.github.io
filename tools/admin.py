@@ -83,17 +83,35 @@ def find_typora() -> Path | None:
     return None
 
 
+def parse_front_matter(text: str) -> dict:
+    match = FM_RE.match(text)
+    if not match:
+        return {}
+    raw = match.group(1)
+    try:
+        loaded = yaml.safe_load(raw)
+        if isinstance(loaded, dict):
+            return loaded
+    except Exception:
+        pass
+    fallback: dict = {}
+    for line in raw.splitlines():
+        m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if m:
+            fallback[m.group(1).lower()] = m.group(2).strip().strip("'\"")
+    return fallback
+
+
 def title_of(path: Path) -> str:
     try:
-        text = read_text(path)
+        fm = parse_front_matter(read_text(path))
     except OSError:
         return path.stem
-    match = FM_RE.match(text)
-    if match:
-        for line in match.group(1).splitlines():
-            if line.lower().startswith("title:"):
-                return line.split(":", 1)[1].strip().strip("'\"")
-    return path.stem
+    title = fm.get("title")
+    if title is None:
+        return path.stem
+    text = str(title).strip()
+    return text or path.stem
 
 
 def rel(path: Path) -> str:
@@ -121,18 +139,19 @@ def list_files() -> dict:
     posts = []
     for path in POSTS.glob("*.md"):
         date = ""
+        title = path.stem
         try:
-            match = FM_RE.match(read_text(path))
-            if match:
-                for line in match.group(1).splitlines():
-                    if line.lower().startswith("date:"):
-                        date = line.split(":", 1)[1].strip().strip("'\"")
-                        break
+            fm = parse_front_matter(read_text(path))
+            if fm.get("title") is not None:
+                title = str(fm.get("title")).strip() or path.stem
+            raw_date = fm.get("date")
+            if raw_date is not None:
+                date = str(raw_date).strip()
         except OSError:
             pass
         posts.append({
             "path": rel(path),
-            "title": title_of(path),
+            "title": title,
             "date": date,
             "mtime": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
         })
@@ -518,6 +537,7 @@ def save_post_asset(path: Path, kind: str, data_url: str) -> dict:
             old.unlink()
     (folder / f"{kind}-cropped{ext}").write_bytes(raw)
     prepare_assets()
+    obfuscate_assets()
     return post_asset_info(path)
 
 
@@ -531,6 +551,7 @@ def clear_post_asset(path: Path, kind: str) -> dict:
             if old.is_file():
                 old.unlink()
     prepare_assets()
+    obfuscate_assets()
     return post_asset_info(path)
 
 
@@ -597,11 +618,10 @@ def create_post(payload: dict) -> Path:
     if tags:
         lines += ["tags:"] + [f"- '{tag}'" for tag in safe_tags]
     lines += [
+        "description: ''",
         "mathjax: true",
         "toc: true",
         "---",
-        "",
-        f"# {title}",
         "",
         "在这里开始写。",
         "",
@@ -620,12 +640,35 @@ def preview_html(markdown_text: str) -> str:
         return f"<pre>{html.escape(body)}</pre>"
 
 
+def find_build_command() -> tuple[list[str] | None, dict[str, str]]:
+    env = os.environ.copy()
+    node_dir = Path(r"C:\Users\Ryuri\AppData\Local\Programs\nodejs")
+    if node_dir.is_dir() and str(node_dir) not in env.get("PATH", ""):
+        env["PATH"] = f"{node_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    pnpm = shutil.which("pnpm", path=env.get("PATH"))
+    if pnpm:
+        return [pnpm, "run", "build"], env
+
+    npm = shutil.which("npm", path=env.get("PATH"))
+    if not npm:
+        candidate = node_dir / ("npm.cmd" if os.name == "nt" else "npm")
+        if candidate.is_file():
+            npm = str(candidate)
+    if npm:
+        return [npm, "run", "build"], env
+    return None, env
+
+
 def build_site() -> tuple[int, str]:
+    cmd, env = find_build_command()
+    if not cmd:
+        return 1, "未找到可用的 pnpm 或 npm 命令，请确认 Node.js 已安装。"
     try:
         proc = subprocess.run(
-            "pnpm run build",
+            cmd,
             cwd=ROOT,
-            shell=True,
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -734,14 +777,19 @@ def run_git_push(args: list[str], timeout: int = 180) -> tuple[int, str]:
 
     username, token = credential
     temp_dir = Path(tempfile.mkdtemp(prefix="ryuri-git-"))
+    askpass_py = temp_dir / "askpass.py"
+    askpass_py.write_text(
+        "import os, sys\n"
+        "prompt = ' '.join(sys.argv[1:]).lower()\n"
+        "if 'username' in prompt:\n"
+        "    print(os.environ.get('RYURI_GIT_USER', ''))\n"
+        "else:\n"
+        "    print(os.environ.get('RYURI_GIT_TOKEN', ''))\n",
+        encoding="utf-8",
+    )
     askpass = temp_dir / "askpass.cmd"
     askpass.write_text(
-        "@echo off\n"
-        "if /I \"%~1\"==\"Username\" (\n"
-        "  echo %RYURI_GIT_USER%\n"
-        ") else (\n"
-        "  echo %RYURI_GIT_TOKEN%\n"
-        ")\n",
+        f'@echo off\n"{sys.executable}" "{askpass_py}" %*\n',
         encoding="utf-8",
     )
     env = os.environ.copy()
@@ -857,150 +905,12 @@ def publish_site() -> dict:
     }
 
 
-INDEX_HTML = r"""<!doctype html>
+INDEX_HTML = """<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RyuriHime · 写作后台</title>
-<style>
-  :root{--ink:#332b3c;--muted:#81748d;--line:#e7e1ec;--bg:#f7f4f9;--panel:#fff;--accent:#7c5aa6;--accent2:#a071c7}
-  *{box-sizing:border-box} html,body{height:100%}
-  body{margin:0;font:14px/1.65 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
-  header{height:58px;flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:0 18px;background:#fff;border-bottom:1px solid var(--line)}
-  header b{font-size:15px;letter-spacing:.03em} header .sp{flex:1}
-  button,.btn{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:7px 13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-  button:hover,.btn:hover{border-color:#cdbce0;color:var(--accent)}
-  .primary{background:var(--accent);border-color:var(--accent);color:#fff}.primary:hover{background:#6b4b93;color:#fff}
-  main{flex:1;display:grid;grid-template-columns:310px minmax(0,1fr);min-height:0}
-  aside{border-right:1px solid var(--line);background:#fbfafc;overflow:auto;padding:14px 10px 40px}
-  aside h3{margin:16px 8px 6px;font-size:11px;letter-spacing:.13em;color:#a294ad;font-weight:700;text-transform:uppercase}
-  .item{display:block;width:100%;text-align:left;border:0;background:transparent;padding:8px 10px;border-radius:8px;color:#544860;font-size:13px;line-height:1.4;cursor:pointer}
-  .item:hover{background:#f1ebf6;color:var(--accent)} .item.on{background:#ece2f5;color:#633d8e;font-weight:600}
-  .item .p{display:block;font-size:11px;color:#a294ad;font-weight:400;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  section{min-width:0;display:flex;flex-direction:column;background:var(--panel)}
-  .toolbar{height:52px;flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:0 16px;border-bottom:1px solid var(--line);background:#fff}
-  .toolbar .path{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-  .editor-wrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);background:#fdfcfe}
-  .editor-wrap.split{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  textarea{width:100%;height:100%;resize:none;border:0;outline:0;padding:22px 26px;font:14px/1.8 "Cascadia Mono","Consolas","Microsoft YaHei",monospace;color:#342d3e;background:#fdfcfe;tab-size:2}
-  .preview{display:none;overflow:auto;padding:24px 30px;border-left:1px solid var(--line);background:#fff;color:#342d3e}
-  .editor-wrap.split .preview{display:block}
-  .preview h1,.preview h2,.preview h3{line-height:1.45} .preview img{max-width:100%} .preview pre{overflow:auto;background:#f4f0f7;padding:12px;border-radius:8px}
-  .preview table{border-collapse:collapse;width:100%} .preview td,.preview th{border:1px solid var(--line);padding:6px 8px}
-  .status{height:38px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:#fff}
-  .status .msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .dot{width:7px;height:7px;border-radius:50%;background:#59b37c;display:inline-block;margin-right:5px}
-  .intro{flex:1;display:flex;align-items:center;justify-content:center;padding:40px;background:linear-gradient(180deg,#fff,#faf7fd)}
-  .intro div{max-width:560px;color:#6d5f79} .intro h1{font-size:22px;color:#3d314c;margin:0 0 12px}
-  .intro code{background:#f1ebf6;padding:1px 5px;border-radius:4px;color:#68438d}
-  dialog{border:0;border-radius:16px;padding:0;box-shadow:0 24px 80px rgba(45,35,60,.22);width:min(480px,calc(100vw - 30px))}
-  dialog::backdrop{background:rgba(42,30,56,.28);backdrop-filter:blur(2px)}
-  .dlg{padding:22px}.dlg h2{margin:0 0 14px;font-size:17px}.dlg label{display:block;font-size:12px;color:#81748d;margin:11px 0 4px}
-  .dlg input{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font:inherit;outline:0}.dlg input:focus{border-color:#c4aee0}
-  .dlg .row{display:flex;gap:9px;justify-content:flex-end;margin-top:20px}
-  .toast{position:fixed;right:20px;bottom:20px;background:#332b3c;color:#fff;padding:9px 15px;border-radius:9px;font-size:13px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
-  .toast.on{opacity:1;transform:none}
-  @media(max-width:860px){main{grid-template-columns:1fr} aside{display:none} .editor-wrap.split{grid-template-columns:1fr}.editor-wrap.split .preview{display:none}}
-</style>
-</head>
-<body>
-<header>
-  <b>RyuriHime · 写作后台</b><span class="sp"></span>
-  <button id="new">＋ 新建文章</button>
-  <a class="btn" href="http://127.0.0.1:4000" target="_blank">打开博客 ↗</a>
-  <button id="build">重新构建</button>
-</header>
-<main>
-  <aside id="list"><h3>加载中…</h3></aside>
-  <section>
-    <div class="toolbar" id="toolbar" style="display:none">
-      <span class="path" id="path"></span>
-      <button id="previewBtn">预览</button>
-      <button id="save">保存</button>
-      <button class="primary" id="saveBuild">保存并构建</button>
-    </div>
-    <div class="editor-wrap" id="wrap">
-      <div class="intro" id="intro"><div>
-        <h1>从左侧选一篇内容开始编辑</h1>
-        <p>这里直接改 <code>source/</code> 里的 Markdown 和站点配置。文章、关于页、OI 时间线、导航与公告都在这里改；保存后点「保存并构建」即可刷新本地预览。</p>
-        <p>新建文章会生成标准 front matter，包含标题、日期、分类、标签、公式和目录开关。快捷键 <code>Ctrl + S</code> 保存。</p>
-      </div></div>
-      <textarea id="editor" spellcheck="false" style="display:none"></textarea>
-      <div class="preview" id="preview"></div>
-    </div>
-    <div class="status"><span><span class="dot"></span>仅本机可访问</span><span class="msg" id="msg"></span></div>
-  </section>
-</main>
-<dialog id="dlg"><form method="dialog" class="dlg">
-  <h2>新建文章</h2>
-  <label>标题</label><input id="f-title" placeholder="例如：Codeforces Round 1000 记录">
-  <label>日期</label><input id="f-date" placeholder="留空则使用当前时间">
-  <label>分类</label><input id="f-cat" placeholder="学习笔记 / 题解 / 比赛记录 / 游记 / 杂谈">
-  <label>标签（逗号分隔）</label><input id="f-tags" value="ACM">
-  <div class="row"><button value="cancel">取消</button><button class="primary" id="create" value="default">创建</button></div>
-</form></dialog>
-<div class="toast" id="toast"></div>
-<script>
-const $ = (s) => document.querySelector(s);
-let current = null, dirty = false;
-const editor = $('#editor'), preview = $('#preview'), wrap = $('#wrap');
-
-function toast(text, bad=false){ const t=$('#toast'); t.textContent=text; t.style.background=bad?'#a33':'#332b3c'; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2200); }
-function msg(text){ $('#msg').textContent=text; }
-async function api(url, opt){ const r=await fetch(url,opt); const j=await r.json(); if(!r.ok) throw new Error(j.error||r.statusText); return j; }
-
-async function loadList(){
-  const data = await api('/api/files');
-  const box = $('#list'); box.innerHTML='';
-  const add=(title,items,sub)=>{ if(!items.length)return; const h=document.createElement('h3');h.textContent=title;box.appendChild(h); items.forEach((it,i)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`${esc(it.title)}${sub?`<span class="p">${esc(sub(it))}</span>`:''}`;b.dataset.path=it.path;b.onclick=()=>openFile(it.path);box.appendChild(b);});};
-  add('文章',data.posts,it=>it.date||it.mtime);
-  add('页面',data.pages,null);
-  add('站点配置',data.configs,it=>it.path);
-}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-
-async function openFile(path){
-  if(dirty && !confirm('当前内容还没保存，确定离开？')) return;
-  const data = await api('/api/file?path='+encodeURIComponent(path));
-  current=data.path; editor.value=data.content; dirty=false;
-  preview.innerHTML=''; wrap.classList.remove('split');
-  document.querySelectorAll('.item').forEach(b=>b.classList.toggle('on',b.dataset.path===path));
-  $('#path').textContent=path; $('#toolbar').style.display='flex'; $('#intro').style.display='none';
-  editor.style.display='block'; editor.focus();
-  msg('已打开 '+path);
-}
-async function save(build=false){
-  if(!current) return;
-  msg('保存中…');
-  try{
-    await api('/api/file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:current,content:editor.value})});
-    dirty=false; msg('已保存 '+current);
-    if(build){ await doBuild(); } else { toast('已保存'); }
-  }catch(e){ msg('保存失败：'+e.message); toast('保存失败',true); }
-}
-async function doBuild(){
-  msg('构建中…'); $('#build').disabled=true;
-  try{ const r=await api('/api/build',{method:'POST'}); msg(r.ok?'构建完成，刷新博客预览即可':'构建失败'); toast(r.ok?'构建完成':'构建失败',!r.ok); if(!r.ok) console.log(r.output); }
-  catch(e){ msg('构建失败：'+e.message); toast('构建失败',true); }
-  $('#build').disabled=false;
-}
-async function doPreview(){
-  if(!current) return;
-  const r=await api('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:editor.value})});
-  preview.innerHTML=r.html; wrap.classList.toggle('split');
-  if(window.MathJax){ MathJax.typesetPromise && MathJax.typesetPromise([preview]); }
-}
-
-$('#save').onclick=()=>save(false); $('#saveBuild').onclick=()=>save(true); $('#build').onclick=doBuild; $('#previewBtn').onclick=doPreview;
-editor.addEventListener('input',()=>{dirty=true;msg('未保存');});
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save(false);}});
-$('#new').onclick=()=>{$('#dlg').showModal();setTimeout(()=>$('#f-title').focus(),50);};
-$('#create').onclick=async(e)=>{e.preventDefault();const title=$('#f-title').value.trim();if(!title){toast('请填标题',true);return;}try{const r=await api('/api/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,date:$('#f-date').value,category:$('#f-cat').value,tags:$('#f-tags').value})});$('#dlg').close();$('#f-title').value='';await loadList();await openFile(r.path);toast('文章已创建');}catch(err){toast(err.message,true);}};
-loadList().catch(e=>{$('#list').innerHTML='<h3>无法加载文件</h3><p>'+esc(e.message)+'</p>';});
-</script>
-<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$'],['\\[','\\]']]},svg:{fontCache:'global'}};</script>
-<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<head><meta charset="utf-8"><title>RyuriHime · 写作台</title></head>
+<body style="font-family:system-ui,sans-serif;padding:40px;color:#332b3c">
+  <h1>缺少写作台界面文件</h1>
+  <p>未找到 <code>tools/admin_ui/index.html</code>，请确认仓库文件完整后重试。</p>
 </body>
 </html>
 """

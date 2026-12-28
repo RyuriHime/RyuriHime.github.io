@@ -27,6 +27,24 @@ function toScript(body, display) {
   return `<script type="${type}" data-hexo-tex="${payload}"></script>`;
 }
 
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+function safeDecode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 function transformChunk(chunk) {
   return chunk
     .replace(/\$\$([\s\S]+?)\$\$/g, (match, body) => toScript(body.trim(), true))
@@ -34,9 +52,10 @@ function transformChunk(chunk) {
     .replace(/\\\\\(([\s\S]+?)\\\\\)/g, (match, body) => toScript(halveBackslashes(body).trim(), false))
     .replace(/\\\[([\s\S]+?)\\\]/g, (match, body) => toScript(body.trim(), true))
     .replace(/\\\(([\s\S]+?)\\\)/g, (match, body) => toScript(body.trim(), false))
-    // Only touch $...$ when it holds a backslash-escaped punctuation such as
-    // \\{ or \\, ; plain math like $O(n \\log n)$ is left to MathJax.
-    .replace(/\$(?!\$)([^$\n]*\\[^A-Za-z$\n][^$\n]*?)\$(?!\$)/g, (match, body) => toScript(body.trim(), false));
+    .replace(/(?<!\\)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (match, body) => {
+      const trimmed = body.trim();
+      return trimmed ? toScript(trimmed, false) : match;
+    });
 }
 
 function protectMath(content) {
@@ -70,3 +89,38 @@ hexo.extend.filter.register('after_post_render', function (data) {
   if (typeof data.excerpt === 'string') data.excerpt = decodeScripts(data.excerpt);
   return data;
 }, 5);
+
+hexo.extend.filter.register('after_render:html', function (str) {
+  if (!str.includes('id="card-toc"') || !str.includes('<script type="math/tex')) return str;
+  const articleMatch = /<article[^>]*id="article-container"[^>]*>([\s\S]*?)<\/article>/i.exec(str);
+  if (!articleMatch) return str;
+
+  const headingMap = new Map();
+  const headingRe = /<h([1-6])\s+id="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/gi;
+  let match;
+  while ((match = headingRe.exec(articleMatch[1])) !== null) {
+    const rawInner = match[3];
+    if (!rawInner.includes('<script type="math/tex')) continue;
+    const textWithMath = rawInner
+      .replace(/<a class="headerlink"[\s\S]*?<\/a>/gi, '')
+      .replace(/<script type="math\/tex(?:; mode=display)?">([\s\S]*?)<\/script>/gi, (m, tex) => `$${escapeHtml(tex.trim())}$`)
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    if (textWithMath) headingMap.set(match[2], textWithMath);
+  }
+  if (!headingMap.size) return str;
+
+  const tocStart = str.indexOf('id="card-toc"');
+  const tocEnd = str.indexOf('</div></div>', tocStart);
+  if (tocStart === -1 || tocEnd === -1) return str;
+
+  const tocSlice = str.slice(tocStart, tocEnd);
+  const updatedToc = tocSlice.replace(
+    /(<a class="toc-link" href="#([^"]+)"[^>]*>[\s\S]*?<span class="toc-text">)([\s\S]*?)(<\/span>)/gi,
+    (full, prefix, encodedId, existing, suffix) => {
+      const replacement = headingMap.get(safeDecode(encodedId)) || headingMap.get(encodedId);
+      return replacement ? `${prefix}${replacement}${suffix}` : full;
+    }
+  );
+  return str.slice(0, tocStart) + updatedToc + str.slice(tocEnd);
+});

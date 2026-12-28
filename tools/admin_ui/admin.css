@@ -265,6 +265,7 @@ body.focus .topbar,
 body.focus aside,
 body.focus .docbar,
 body.focus .meta,
+body.focus .post-visual,
 body.focus .statusbar { display: none !important; }
 body.focus main { grid-template-columns: 1fr; }
 body.focus .editor-shell { background: #fff; }
@@ -350,8 +351,11 @@ dialog::backdrop { background: rgba(31, 41, 55, .26); backdrop-filter: blur(2px)
 .pf-contacts-head h4 { margin: 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #98a1ab; }
 .pf-link-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 160px 162px 32px; gap: 8px; margin-top: 8px; }
 .pf-link-row .l-group { min-width: 0; }
-.pf-link-row button { width: 32px; padding: 0; color: var(--muted); }
-.pf-link-row button:hover { color: var(--danger); border-color: #f0b4ae; }
+.pf-link-row button,
+.st-nav-row button { width: 32px; padding: 0; color: var(--muted); }
+.pf-link-row button:hover,
+.st-nav-row button:hover { color: var(--danger); border-color: #f0b4ae; }
+.st-nav-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 160px 32px; gap: 8px; margin-top: 8px; }
 .pf-hint { margin-top: 22px; color: #98a1ab; font-size: 12px; }
 .pf-hint code { padding: 1px 5px; border-radius: 4px; background: #f3f4f6; }
 .pf-check { flex-direction: row !important; align-items: center; gap: 8px; margin: 12px 0 4px; color: #5f6772; font-size: 12px; }
@@ -480,4 +484,6 @@ dialog::backdrop { background: rgba(31, 41, 55, .26); backdrop-filter: blur(2px)
   .pf-grid { grid-template-columns: 1fr; }
   .pf-link-row { grid-template-columns: 1fr 32px; }
   .pf-link-row .l-url, .pf-link-row .l-icon, .pf-link-row .l-group { grid-column: 1; }
+  .st-nav-row { grid-template-columns: 1fr 32px; }
+  .st-nav-row .n-path, .st-nav-row .n-icon { grid-column: 1; }
 }

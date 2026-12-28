@@ -6,7 +6,7 @@ categories:
 tags:
 - OI 时期
 permalink: /p/18385589/
-description: 一眼 \\((n - 1) m + 1\\)。
+description: 一眼 (n - 1)m + 1。
 cover: /images/covers/contest.svg
 top_img: /images/banner.svg
 toc: true

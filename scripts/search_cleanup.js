@@ -15,6 +15,9 @@ function cleanSearchXml(text) {
     .replace(/\\\([\s\S]*?\\\)/g, ' ')
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(/\$[^$\n]{1,240}?\$/g, ' ')
+    .replace(/\u200b/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#x?[0-9a-f]+;/gi, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n');
 }

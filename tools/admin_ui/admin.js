@@ -568,12 +568,16 @@
   }
 
   async function doBuild(publish = false) {
-    const buildButton = $("#build");
-    const saveButton = $("#saveBuild");
+    const busyButtons = [
+      $("#build"),
+      $("#saveBuild"),
+      $("#pfSaveBuild"),
+      $("#stSaveBuild"),
+      $("#wpBuild"),
+    ].filter(Boolean);
     const publishToggle = $("#autoPublish");
     const willPublish = Boolean(publish && publishEnabled());
-    buildButton.disabled = true;
-    saveButton.disabled = true;
+    busyButtons.forEach((btn) => { btn.disabled = true; });
     if (publishToggle) publishToggle.disabled = true;
     msg(willPublish ? "构建并发布中…" : "构建中…");
     try {
@@ -602,8 +606,7 @@
       msg(`${title}：${error.message}`);
       toast(title, true);
     } finally {
-      buildButton.disabled = false;
-      saveButton.disabled = false;
+      busyButtons.forEach((btn) => { btn.disabled = false; });
       if (publishToggle) publishToggle.disabled = false;
     }
   }
@@ -704,7 +707,11 @@
       refreshGroups();
       markProfileDirty();
     });
-    row.querySelectorAll("input").forEach((input) => input.addEventListener("input", markProfileDirty));
+    row.querySelector(".l-label").addEventListener("input", () => {
+      refreshGroups();
+      markProfileDirty();
+    });
+    row.querySelectorAll("input:not(.l-label)").forEach((input) => input.addEventListener("input", markProfileDirty));
     row.querySelector(".l-group").addEventListener("change", markProfileDirty);
     $("#pfLinks").appendChild(row);
   }
@@ -828,7 +835,7 @@
 
   function addNavRow(item = {}) {
     const row = document.createElement("div");
-    row.className = "pf-link-row";
+    row.className = "st-nav-row";
     row.innerHTML =
       `<input class="n-label" placeholder="名称" value="${esc(item.label || "")}" autocomplete="off">` +
       `<input class="n-path" placeholder="/archives/" value="${esc(item.path || "")}" autocomplete="off">` +
@@ -861,7 +868,7 @@
   }
 
   function readSiteForm() {
-    const menu = Array.from(document.querySelectorAll("#stNav .pf-link-row")).map((row) => ({
+    const menu = Array.from(document.querySelectorAll("#stNav .st-nav-row")).map((row) => ({
       label: row.querySelector(".n-label").value.trim(),
       path: row.querySelector(".n-path").value.trim(),
       icon: row.querySelector(".n-icon").value.trim(),
@@ -1090,7 +1097,7 @@
     const ctx = output.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(crop.img, sourceX, sourceY, sourceW, sourceH, 0, 0, output.width, output.height);
-    const dataUrl = output.toDataURL("image/jpeg", 0.92);
+    const dataUrl = output.toDataURL("image/png");
     const callback = crop.onApply;
     $("#cropDlg").close();
     if (callback) callback(dataUrl);
@@ -1228,6 +1235,7 @@
             const ok = Boolean(result.ok);
             msg(ok ? `${spec.label}已更新并构建` : `${spec.label}已保存，但构建失败`);
             toast(ok ? `${spec.label}已更新` : `${spec.label}已保存，构建失败`, !ok);
+            if (!ok) showOutput("构建失败", result.output || result.error || "");
           } catch (error) {
             toast(`${spec.label}上传失败：${error.message}`, true);
           }
@@ -1290,7 +1298,8 @@
     });
     $("#stAddNav").addEventListener("click", () => {
       addNavRow({ label: "", path: "", icon: "fas fa-link" });
-      const rows = document.querySelectorAll("#stNav .pf-link-row .n-label");
+      markSiteDirty();
+      const rows = document.querySelectorAll("#stNav .st-nav-row .n-label");
       if (rows.length) rows[rows.length - 1].focus();
     });
     ["#stTitle", "#stTabTitle", "#stSubtitle", "#stDescription", "#stKeywords", "#stAuthor",
@@ -1308,6 +1317,7 @@
         const result = await api("/api/assets/prepare", { method: "POST" });
         msg(result.ok ? "已重新生成并构建" : "已重新生成，但构建失败");
         toast(result.ok ? "已重新生成并构建" : "已重新生成，构建失败", !result.ok);
+        if (!result.ok) showOutput("构建失败", result.output || "");
       } catch (error) {
         msg(`重新生成失败：${error.message}`);
         toast(`重新生成失败：${error.message}`, true);
@@ -1325,6 +1335,7 @@
     $("#pfSaveBuild").addEventListener("click", () => saveProfile(true));
     $("#pfReload").addEventListener("click", () => {
       if (state.profileDirty && !confirm("放弃关于页的修改并重新载入？")) return;
+      state.profileDirty = false;
       openProfile().catch((error) => toast(error.message, true));
     });
     $("#pfAdd").addEventListener("click", () => {
@@ -1382,7 +1393,9 @@
     document.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        save(false);
+        if (state.kind === "profile") saveProfile(false);
+        else if (state.kind === "site") saveSite(false);
+        else save(false);
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
         event.preventDefault();
         $("#filter").focus();
@@ -1398,7 +1411,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (!state.dirty && !state.profileDirty) return;
+      if (!state.dirty && !state.profileDirty && !state.siteDirty) return;
       event.preventDefault();
       event.returnValue = "";
     });
