@@ -272,6 +272,30 @@ structured_data:
     - RyuriHime Blog
     - RyuriHime 的博客
 
+comments:
+  use:
+    - Giscus
+  text: true
+  lazyload: true
+  count: false
+  card_post_count: false
+
+giscus:
+  repo: RyuriHime/RyuriHime.github.io
+  repo_id: R_kgDOV0C9qQ
+  category_id: DIC_kwDOV0C9qc4DOi_h
+  light_theme: https://ryurihime.github.io/css/giscus-ryuri.css
+  dark_theme: transparent_dark
+  option:
+    data-category: Announcements
+    data-mapping: pathname
+    data-strict: '0'
+    data-reactions-enabled: '1'
+    data-emit-metadata: '0'
+    data-input-position: bottom
+    data-lang: zh-CN
+    data-loading: lazy
+
 # Third-party assets use a jsDelivr mirror that is reachable from mainland
 # China. cdn.jsdelivr.net itself is frequently blocked there, which left icons,
 # medium-zoom and MathJax unloaded.

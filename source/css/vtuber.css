@@ -1061,6 +1061,46 @@ html[data-theme="light"] #toc .toc-link.active::after {
   min-height: 112px;
 }
 
+/* Comments (Giscus) ----------------------------------------------------- */
+#post hr.custom-hr {
+  margin: 34px 0 26px;
+  border: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(124, 90, 166, .28), transparent);
+}
+
+#post hr.custom-hr::before {
+  display: none !important;
+}
+
+#post-comment {
+  margin-top: 8px;
+}
+
+#post-comment .comment-head {
+  margin-bottom: 16px;
+}
+
+#post-comment .comment-head .comment-headline {
+  font-family: var(--vtuber-serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ui-heading);
+}
+
+#post-comment .comment-head .comment-headline i {
+  color: var(--ui-accent);
+  margin-right: 4px;
+}
+
+#giscus-wrap {
+  min-height: 120px;
+}
+
+#giscus-wrap iframe.giscus-frame {
+  width: 100%;
+}
+
 /* Footer and rightside buttons ------------------------------------------ */
 html[data-theme="light"] #footer,
 #footer {

@@ -438,6 +438,9 @@ WALLPAPER_FILES = {
     "reading-mobile": "reading-mobile.webp",
 }
 POST_ASSET_KINDS = ("banner", "wallpaper")
+UPLOAD_IMAGE_RE = re.compile(r"^data:image/(png|jpe?g|webp|gif|bmp);base64,(.+)$", re.S | re.I)
+UPLOAD_MAX_BYTES = 25 * 1024 * 1024
+UPLOAD_MAX_EDGE = 1920
 
 
 def wallpaper_info() -> dict:
@@ -553,6 +556,91 @@ def clear_post_asset(path: Path, kind: str) -> dict:
     prepare_assets()
     obfuscate_assets()
     return post_asset_info(path)
+
+
+def post_image_folder(doc_path: Path | None) -> str:
+    if doc_path and doc_path.parent.resolve() == POSTS.resolve():
+        stem = doc_path.stem
+        num = re.match(r"^(\d{6,})-", stem)
+        if num:
+            return num.group(1)
+        ascii_slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:48].strip("-")
+        if ascii_slug:
+            return ascii_slug
+        return post_asset_key(doc_path)
+    if doc_path:
+        parent_slug = re.sub(r"[^a-z0-9]+", "-", doc_path.parent.name.lower()).strip("-")[:32].strip("-")
+        if parent_slug and parent_slug not in {"source", "_posts"}:
+            return parent_slug
+    return "misc"
+
+
+def upload_post_image(doc_path: Path | None, filename: str, data_url: str) -> dict:
+    from io import BytesIO
+    from PIL import Image, ImageOps
+
+    match = UPLOAD_IMAGE_RE.match(str(data_url or ""))
+    if not match:
+        raise ValueError("只接受 PNG / JPEG / WebP / GIF / BMP 图片")
+    try:
+        raw = base64.b64decode(match.group(2), validate=False)
+    except Exception as exc:
+        raise ValueError(f"图片数据损坏：{exc}") from exc
+    if not raw:
+        raise ValueError("图片内容为空")
+    if len(raw) > UPLOAD_MAX_BYTES:
+        raise ValueError("单张图片不能超过 25 MB")
+
+    kind = match.group(1).lower()
+    folder_name = post_image_folder(doc_path)
+    target_dir = SOURCE / "images" / "posts" / folder_name
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    digest = hashlib.sha1(raw).hexdigest()[:8]
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    alt_stem = Path(str(filename or "image")).stem
+    alt = re.sub(r"[\[\]\r\n]+", " ", alt_stem).strip()[:60] or "image"
+
+    try:
+        with Image.open(BytesIO(raw)) as im:
+            is_animated_gif = kind == "gif" and bool(getattr(im, "is_animated", False))
+            if is_animated_gif:
+                width, height = im.size
+                out_name = f"{stamp}-{digest}.gif"
+                out_path = target_dir / out_name
+                out_path.write_bytes(raw)
+            else:
+                im = ImageOps.exif_transpose(im)
+                has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+                im = im.convert("RGBA" if has_alpha else "RGB")
+                w, h = im.size
+                longest = max(w, h)
+                if longest > UPLOAD_MAX_EDGE:
+                    scale = UPLOAD_MAX_EDGE / longest
+                    im = im.resize(
+                        (max(1, round(w * scale)), max(1, round(h * scale))),
+                        Image.Resampling.LANCZOS,
+                    )
+                width, height = im.size
+                out_name = f"{stamp}-{digest}.webp"
+                out_path = target_dir / out_name
+                im.save(out_path, "WEBP", quality=84, method=6)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"无法解析图片：{exc}") from exc
+
+    out_bytes = out_path.stat().st_size
+    return {
+        "ok": True,
+        "url": f"/images/posts/{folder_name}/{out_name}",
+        "path": rel(out_path),
+        "alt": alt,
+        "width": width,
+        "height": height,
+        "bytes": out_bytes,
+        "originalBytes": len(raw),
+    }
 
 
 def prepare_assets() -> tuple[int, str]:
@@ -949,10 +1037,10 @@ class Handler(BaseHTTPRequestHandler):
         routes = [
             ("/admin-assets/ui/", ADMIN_UI),
             ("/admin-assets/vditor/", VENDOR / "vditor"),
-            ("/images/", SOURCE),
+            ("/images/", SOURCE / "images"),
             ("/assets/", SOURCE / "assets"),
-            ("/css/", SOURCE),
-            ("/js/", SOURCE),
+            ("/css/", SOURCE / "css"),
+            ("/js/", SOURCE / "js"),
             ("/private-assets.css", SOURCE),
         ]
         for prefix, base in routes:
@@ -1095,6 +1183,20 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": str(exc)}, 400)
                     return
                 self._json({"ok": True, "asset": info})
+                return
+            if parsed.path == "/api/upload-image":
+                raw_path = str(payload.get("path", "")).strip()
+                target = resolve_allowed(raw_path) if raw_path else None
+                try:
+                    result = upload_post_image(
+                        target,
+                        str(payload.get("name", "image.png")),
+                        str(payload.get("data", "")),
+                    )
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, 400)
+                    return
+                self._json(result)
                 return
             if parsed.path == "/api/new":
                 path = create_post(payload)

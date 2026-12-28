@@ -371,10 +371,16 @@
         toolbar: [
           "headings", "bold", "italic", "strike", "|",
           "list", "ordered-list", "check", "quote", "|",
-          "code", "inline-code", "link", "table", "|",
+          "code", "inline-code", "link", "upload", "table", "|",
           "undo", "redo", "|", "outline", "fullscreen",
         ],
         toolbarConfig: { pin: true },
+        upload: {
+          accept: "image/*",
+          multiple: true,
+          max: 25 * 1024 * 1024,
+          handler: async (files) => await handleImageUpload(files, "vditor"),
+        },
         preview: {
           math: { engine: "KaTeX", inlineDigit: true },
           hljs: { lineNumber: true, style: "github" },
@@ -1284,6 +1290,85 @@
     });
   }
 
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    return `${Math.max(1, Math.round(n / 1024))} KB`;
+  }
+
+  function insertIntoTextarea(textarea, snippet) {
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    const before = textarea.value.slice(0, start);
+    const after = textarea.value.slice(end);
+    textarea.value = `${before}${snippet}${after}`;
+    const cursor = start + snippet.length;
+    textarea.selectionStart = cursor;
+    textarea.selectionEnd = cursor;
+    textarea.focus();
+    markDirty();
+    setCounter(textarea.value.length);
+  }
+
+  async function handleImageUpload(rawFiles, target = "vditor") {
+    const files = Array.from(rawFiles || []).filter((f) => f && /^image\//i.test(f.type || ""));
+    if (!files.length) return "只支持上传图片文件";
+    if (!state.current || state.kind === "config") {
+      toast("请先打开一篇文章或页面再插入图片", true);
+      return null;
+    }
+
+    msg(`正在上传并压缩 ${files.length} 张图片…`);
+    const snippets = [];
+    let totalOrig = 0;
+    let totalSaved = 0;
+    const errors = [];
+
+    for (const file of files) {
+      try {
+        const dataUrl = await fileToDataUrl(file);
+        const result = await api("/api/upload-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: state.current,
+            name: file.name || "pasted-image.png",
+            data: dataUrl,
+          }),
+        });
+        totalOrig += Number(result.originalBytes || 0);
+        totalSaved += Number(result.bytes || 0);
+        snippets.push(`![${result.alt || "image"}](${result.url})`);
+      } catch (error) {
+        errors.push(`${file.name || "图片"}：${error.message}`);
+      }
+    }
+
+    if (snippets.length) {
+      const markdown = snippets.join("\n") + "\n";
+      if (target === "vditor" && vditor) {
+        vditor.insertValue(markdown, true);
+        markBodyDirty();
+        syncCounter();
+      } else {
+        insertIntoTextarea($("#editor"), markdown);
+      }
+      const summary = totalOrig > 0
+        ? `已插入 ${snippets.length} 张图片（${formatBytes(totalOrig)} → ${formatBytes(totalSaved)}）`
+        : `已插入 ${snippets.length} 张图片`;
+      msg(summary);
+      toast(summary);
+    }
+
+    if (errors.length) {
+      const errText = `部分图片上传失败：${errors.join("；")}`;
+      msg(errText);
+      toast(errText, true);
+      return errText;
+    }
+    return null;
+  }
+
   function bind() {
     initAutoPublish();
     $("#save").addEventListener("click", () => save(false));
@@ -1355,6 +1440,31 @@
     $("#editor").addEventListener("input", () => {
       markDirty();
       setCounter($("#editor").value.length);
+    });
+    $("#editor").addEventListener("paste", (event) => {
+      if (state.kind === "config") return;
+      const items = Array.from((event.clipboardData && event.clipboardData.items) || []);
+      const images = items
+        .filter((item) => item.kind === "file" && /^image\//i.test(item.type))
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      if (!images.length) return;
+      event.preventDefault();
+      handleImageUpload(images, "source");
+    });
+    $("#editor").addEventListener("dragover", (event) => {
+      if (state.kind === "config") return;
+      if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes("Files")) {
+        event.preventDefault();
+      }
+    });
+    $("#editor").addEventListener("drop", (event) => {
+      if (state.kind === "config") return;
+      const files = Array.from((event.dataTransfer && event.dataTransfer.files) || [])
+        .filter((file) => /^image\//i.test(file.type));
+      if (!files.length) return;
+      event.preventDefault();
+      handleImageUpload(files, "source");
     });
 
     $("#new").addEventListener("click", () => {

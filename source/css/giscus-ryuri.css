@@ -1,0 +1,105 @@
+/* RyuriHime · Custom Giscus lavender-paper theme
+   Served over HTTPS with GitHub Pages CORS (ACAO: *). */
+main {
+  --color-prettylights-syntax-comment: #7b6f8a;
+  --color-prettylights-syntax-constant: #684696;
+  --color-prettylights-syntax-entity: #8a4b9e;
+  --color-prettylights-syntax-storage-modifier-import: #2f273a;
+  --color-prettylights-syntax-entity-tag: #2d7a64;
+  --color-prettylights-syntax-keyword: #a84378;
+  --color-prettylights-syntax-string: #4b5fa6;
+  --color-prettylights-syntax-variable: #9c5b2b;
+  --color-prettylights-syntax-brackethighlighter-unmatched: #b42318;
+  --color-prettylights-syntax-invalid-illegal-text: #fff;
+  --color-prettylights-syntax-invalid-illegal-bg: #b42318;
+  --color-prettylights-syntax-markup-heading: #684696;
+  --color-prettylights-syntax-markup-italic: #4a3a5c;
+  --color-prettylights-syntax-markup-bold: #231b2e;
+  --color-prettylights-syntax-markup-deleted-text: #a4262c;
+  --color-prettylights-syntax-markup-deleted-bg: #ffebe9;
+  --color-prettylights-syntax-markup-inserted-text: #1a7f37;
+  --color-prettylights-syntax-markup-inserted-bg: #dafbe1;
+  --color-prettylights-syntax-markup-changed-text: #953800;
+  --color-prettylights-syntax-markup-changed-bg: #ffd8b5;
+
+  --color-btn-text: #3d314d;
+  --color-btn-bg: rgba(255, 255, 255, 0.86);
+  --color-btn-border: rgba(92, 74, 112, 0.18);
+  --color-btn-shadow: 0 1px 0 rgba(58, 46, 82, 0.04);
+  --color-btn-inset-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  --color-btn-hover-bg: #f6f1fc;
+  --color-btn-hover-border: rgba(124, 90, 166, 0.36);
+  --color-btn-active-bg: #ede5f8;
+  --color-btn-active-border: rgba(124, 90, 166, 0.42);
+  --color-btn-selected-bg: #efe8f9;
+
+  --color-btn-primary-text: #ffffff;
+  --color-btn-primary-bg: #7c5aa6;
+  --color-btn-primary-border: rgba(92, 62, 130, 0.24);
+  --color-btn-primary-shadow: 0 2px 8px rgba(124, 90, 166, 0.22);
+  --color-btn-primary-inset-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --color-btn-primary-hover-bg: #6a4a93;
+  --color-btn-primary-hover-border: rgba(92, 62, 130, 0.32);
+  --color-btn-primary-selected-bg: #624389;
+  --color-btn-primary-disabled-text: rgba(255, 255, 255, 0.82);
+  --color-btn-primary-disabled-bg: #b9a4d4;
+  --color-btn-primary-disabled-border: transparent;
+
+  --color-action-list-item-default-hover-bg: rgba(124, 90, 166, 0.08);
+  --color-segmented-control-bg: rgba(124, 90, 166, 0.08);
+  --color-segmented-control-button-bg: #ffffff;
+  --color-segmented-control-button-selected-border: rgba(124, 90, 166, 0.28);
+
+  --color-fg-default: #2f273a;
+  --color-fg-muted: #70637c;
+  --color-fg-subtle: #887b96;
+
+  --color-canvas-default: transparent;
+  --color-canvas-overlay: #ffffff;
+  --color-canvas-inset: rgba(248, 245, 252, 0.84);
+  --color-canvas-subtle: rgba(250, 247, 253, 0.78);
+
+  --color-border-default: rgba(92, 74, 112, 0.16);
+  --color-border-muted: rgba(92, 74, 112, 0.11);
+  --color-neutral-muted: rgba(124, 90, 166, 0.10);
+
+  --color-accent-fg: #7c5aa6;
+  --color-accent-emphasis: #7c5aa6;
+  --color-accent-muted: rgba(124, 90, 166, 0.36);
+  --color-accent-subtle: rgba(124, 90, 166, 0.09);
+
+  --color-success-fg: #267a5c;
+  --color-attention-fg: #9a6700;
+  --color-attention-muted: rgba(212, 167, 44, 0.4);
+  --color-attention-subtle: #fff8c5;
+  --color-danger-fg: #b42318;
+  --color-danger-muted: rgba(255, 129, 130, 0.4);
+  --color-danger-subtle: #ffebe9;
+
+  --color-primer-shadow-inset: inset 0 1px 0 rgba(92, 74, 112, 0.04);
+  --color-scale-gray-1: #f5f2f9;
+  --color-scale-blue-1: #eee6f9;
+
+  --color-social-reaction-bg-hover: rgba(124, 90, 166, 0.10);
+  --color-social-reaction-bg-reacted-hover: rgba(124, 90, 166, 0.18);
+}
+
+main .gsc-comment-box,
+main .gsc-comment > .color-bg-primary,
+main .gsc-timeline .gsc-comment > div {
+  background-color: rgba(255, 255, 255, 0.74);
+  border-radius: 12px;
+}
+
+main .gsc-comment-box-textarea {
+  background-color: rgba(255, 255, 255, 0.88);
+  border-radius: 8px;
+}
+
+main .gsc-pagination-loader-btn {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(248, 245, 252, 0.92));
+}
+
+main .gsc-loading-image {
+  background-image: none;
+}
